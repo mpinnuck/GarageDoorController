@@ -13,6 +13,11 @@ public:
   String(const char *s) : value(s) {}
   String(int n) : value(std::to_string(n)) {}
   String(unsigned int n) : value(std::to_string(n)) {}
+  String(float n, unsigned char decimals) {
+    char buffer[48];
+    std::snprintf(buffer, sizeof(buffer), "%.*f", decimals, n);
+    value = buffer;
+  }
   const char *c_str() const { return value.c_str(); }
   void reserve(size_t n) { value.reserve(n); }
   String &operator+=(const char *s) { value += s; return *this; }
@@ -27,6 +32,7 @@ private:
 };
 
 inline uint32_t millis() { return 0; }
+float temperatureRead();
 struct FakeESP {
   unsigned int getFreeHeap() const { return 0; }
   unsigned int getMinFreeHeap() const { return 0; }

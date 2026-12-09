@@ -5,6 +5,8 @@
 #include "NetworkStatus.h"
 #include "StatusPage.h"
 
+#include <math.h>
+
 #ifndef FIRMWARE_VERSION
 #define FIRMWARE_VERSION "dev"
 #endif
@@ -98,6 +100,9 @@ void StatusWebServer::handleStatus() {
   json += ESP.getMinFreeHeap();
   json += ",\"firmware\":";
   appendJsonString(json, FIRMWARE_VERSION " (" __DATE__ " " __TIME__ ")");
+  json += ",\"cpuTemperatureC\":";
+  const float temperature = temperatureRead();
+  json += isfinite(temperature) ? String(temperature, 1) : String("null");
   json += "}";
 
   _server.sendHeader("Cache-Control", "no-store");

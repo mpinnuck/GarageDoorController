@@ -36,7 +36,11 @@ pio run -e usb -t upload
 
 Open `http://garagecontroller.local/` or the controller's IP address. The page
 shows door and motion status, Wi-Fi information, boot details, an event log,
-and controls. The device advertises the Wi-Fi hostname `garagecontroller`.
+and controls. The temperature beside the firmware version is the ESP32-C3's
+internal chip temperature in Celsius, not the ambient temperature. If a
+reading is unavailable, the page displays "CPU: unavailable" and
+`GET /api/status` reports `cpuTemperatureC` as `null`. The device advertises
+the Wi-Fi hostname `garagecontroller`.
 
 Enter the control token in the page's password field to use its buttons. The
 page saves it in browser local storage so it persists between sessions; clear

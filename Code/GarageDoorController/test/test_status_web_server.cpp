@@ -3,8 +3,11 @@
 
 #include <cassert>
 #include <cstdio>
+#include <limits>
 
 FakeESP ESP;
+static float cpuTemperature = 42.5f;
+float temperatureRead() { return cpuTemperature; }
 WebServer *WebServer::instance = nullptr;
 static int resets = 0;
 static int controlChanges = 0;
@@ -51,6 +54,13 @@ int main() {
   http.get("/api/status");
   assert(http.status == 200);
   assert(http.responseBody.find("test-control-token") == std::string::npos);
+  assert(http.responseBody.find("\"cpuTemperatureC\":42.5") != std::string::npos);
+  cpuTemperature = std::numeric_limits<float>::quiet_NaN();
+  http.get("/api/status");
+  assert(http.responseBody.find("\"cpuTemperatureC\":null") != std::string::npos);
+  cpuTemperature = std::numeric_limits<float>::infinity();
+  http.get("/api/status");
+  assert(http.responseBody.find("\"cpuTemperatureC\":null") != std::string::npos);
 
   struct Request { const char *path; const char *header; const char *body; };
   const Request protectedRequests[] = {

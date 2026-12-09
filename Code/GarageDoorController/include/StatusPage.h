@@ -29,7 +29,8 @@ border-radius:12px;padding:16px;margin-bottom:12px}
 .unk{color:var(--muted);background:var(--line)}
 .door-details{flex-basis:100%}
 .door-details-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
-.door-details-row #version{text-align:right}
+.door-details-row{flex-wrap:wrap}
+.version-details{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;margin-left:auto}
 .door-controls{margin-left:auto;align-self:flex-start;display:flex;flex-direction:column;align-items:flex-end}
 .door-controls::before{content:'\00a0';font-size:13px}
 button:disabled{opacity:.5;cursor:not-allowed}
@@ -67,7 +68,7 @@ padding:8px 10px;font:12.5px/1.55 ui-monospace,Menlo,monospace;white-space:pre-w
 <div class="sub">Token stored in this browser when available; clear the field to remove it.</div>
 <div id="token-storage-error" class="sub" role="alert"></div>
 <div id="control-error" class="sub" role="alert"></div></div>
-<div class="door-details"><div class="door-details-row"><div id="since"></div><div id="version" class="sub"></div></div><div class="sub" id="changes"></div>
+<div class="door-details"><div class="door-details-row"><div id="since"></div><div class="version-details sub"><div id="version"></div><div id="cpu-temperature"></div></div></div><div class="sub" id="changes"></div>
 <div id="obstruction" class="sub"></div></div></div>
 <div class="grid" id="grid"></div>
 <div class="bar"><h2>Event log</h2>
@@ -132,6 +133,8 @@ async function status(){
  controlPending=s.controlPending;controlEnabled=s.controlEnabled===true;updateControls();
  $('since').textContent=s.lastChangeAgoS>=0?`for ${dur(s.lastChangeAgoS)}`:'no change since boot';
  $('version').textContent=`Version: ${s.firmware}`;
+ $('cpu-temperature').textContent=typeof s.cpuTemperatureC==='number'&&Number.isFinite(s.cpuTemperatureC)
+  ?`CPU: ${s.cpuTemperatureC.toFixed(1)} °C`:'CPU: unavailable';
  $('changes').textContent=`${s.doorChanges} change${s.doorChanges==1?'':'s'} since boot`;
  const rssi=s.rssi?`${s.rssi} dBm (${s.rssi>-60?'strong':s.rssi>-70?'good':s.rssi>-80?'weak':'very weak'})`:'-';
  $('grid').innerHTML=cell('Uptime',dur(s.uptimeMs/1000))+cell('Time',s.epoch?new Date(s.epoch*1000).toLocaleString():'not synced')

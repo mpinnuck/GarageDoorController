@@ -23,7 +23,7 @@ let state = {
   controlEnabled: true, controlPending: false, lastChangeAgoS: -1, doorChanges: 0, uptimeMs: 1000,
   epoch: 0, wifi: true, ssid: 'test', rssi: -60, deviceName: 'garagecontroller', ip: '192.0.2.1',
   bootCount: 1, resetReason: 'test',
-  freeHeap: 1024, minFreeHeap: 1024, firmware: 'test',
+  freeHeap: 1024, minFreeHeap: 1024, firmware: 'test', cpuTemperatureC: 42.5,
 };
 let controlError = false;
 let storageUnavailable = false;
@@ -62,6 +62,14 @@ vm.runInNewContext(script + '\nglobalThis.testStatus = status; globalThis.testOn
   context.testOnline(true);
   assert.strictEqual(element('door').textContent, 'Open');
   assert.strictEqual(element('version').textContent, 'Version: test');
+  assert.match(page, /id="version"[^>]*><\/div><div id="cpu-temperature"/);
+  assert.strictEqual(element('cpu-temperature').textContent, 'CPU: 42.5 °C');
+  state = { ...state, cpuTemperatureC: 0 };
+  await context.testStatus();
+  assert.strictEqual(element('cpu-temperature').textContent, 'CPU: 0.0 °C');
+  state = { ...state, cpuTemperatureC: null };
+  await context.testStatus();
+  assert.strictEqual(element('cpu-temperature').textContent, 'CPU: unavailable');
   assert.match(element('grid').innerHTML, /Device name<\/div><div class="v">garagecontroller<div class="sub">192\.0\.2\.1<\/div>/);
   assert.match(element('grid').innerHTML, /Boot count/);
   assert.match(page, /GarageDoor Status/);
