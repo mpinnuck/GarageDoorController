@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Garage Monitor: Test Notification",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/garage_monitor.py",
+      "cwd": "${workspaceFolder}",
+      "args": ["--test-notify"],
+      "envFile": "${workspaceFolder}/.env",
+      "console": "integratedTerminal"
+    }
+  ]
+}
