@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Tests for garage_monitor.py.  Run: python3 test_garage_monitor.py"""
 import datetime
+import http.client
 import io
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -47,14 +49,14 @@ class MainTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as exc:
                 gm.main()
         self.assertEqual(exc.exception.code, 0)
-        self.assertEqual(stdout.getvalue().strip(), "garage-monitor 1.0.0")
+        self.assertEqual(stdout.getvalue().strip(), f"garage-monitor {gm.VERSION}")
 
     def test_version_in_startup_log(self):
         with patch.object(sys, "argv", ["garage_monitor.py", "--once", "--dry-run"]), \
              patch.object(gm, "poll_once", return_value=False), \
              patch.object(gm, "log") as log:
             self.assertEqual(gm.main(), 1)
-        self.assertIn("Garage monitor v1.0.0:", log.call_args_list[0].args[0])
+        self.assertIn(f"Garage monitor v{gm.VERSION}:", log.call_args_list[0].args[0])
 
 
 class MonitorTests(unittest.TestCase):
@@ -175,6 +177,34 @@ class MonitorTests(unittest.TestCase):
         self.assertIn("Garage controller running hot", t)
         self.assertIn("Garage controller clock off", t)
 
+    def test_door_open_after_controller_restart(self):
+        for _ in range(42):               # 30 s polls, just over 20 minutes
+            self.ok(doorClosed=False, doorState="Stopped", lastChangeAgoS=-1)
+        self.assertEqual(self.rec.titles(), ["Garage door left open"])
+
+    def test_open_alert_resolves_only_on_close(self):
+        self.ok(doorClosed=False, doorState="Open", lastChangeAgoS=25 * 60)
+        self.ok(doorClosed=False, doorState="Closing", doorMoving=True, lastChangeAgoS=1530)
+        self.assertEqual(self.rec.titles(), ["Garage door left open"])
+        # closed and reopened between polls
+        self.ok(doorClosed=False, doorState="Open", lastChangeAgoS=5, doorChanges=120)
+        self.assertEqual(self.rec.titles()[-1], "Resolved: Garage door left open")
+
+    def test_separate_movements_are_not_stuck(self):
+        self.ok(doorClosed=False, doorMoving=True, doorState="Opening", lastChangeAgoS=2)
+        self.ok(dt=31, doorClosed=False, doorMoving=True, doorState="Closing", lastChangeAgoS=33)
+        self.ok(dt=31, doorClosed=False, doorMoving=True, doorState="Closing", doorChanges=120,
+                lastChangeAgoS=2)
+        self.assertEqual(self.rec.sent, [])
+
+    def test_heartbeat_once_a_day(self):
+        hour = 3600
+        start = NOON - 4 * hour           # 08:00
+        for offset in (0, 2 * hour, 3 * hour, 24 * hour, 26 * hour):
+            self.m.heartbeat(start + offset)
+        # 10:00 today and 10:00 tomorrow
+        self.assertEqual(self.rec.titles(), ["Garage monitor daily check"] * 2)
+
     def test_is_night(self):
         self.assertTrue(gm.Monitor.is_night(LATE))
         self.assertFalse(gm.Monitor.is_night(NOON))
@@ -255,6 +285,23 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(path, "/topic-x")
         self.assertEqual(hdrs["Priority"], "high")
         self.assertIn("queued msg", body)
+
+    def test_truncated_reply_is_a_failed_poll(self):
+        monitor = gm.Monitor(Rec())
+        with patch.object(gm, "fetch_status", side_effect=http.client.IncompleteRead(b"")), \
+             patch.object(gm, "log"):
+            self.assertFalse(gm.poll_once(monitor, "http://unused"))
+        self.assertEqual(monitor.fails, 1)
+
+    def test_queue_survives_restart(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(gm, "log"):
+            path = os.path.join(folder, "state", "queue.json")
+            with patch.object(gm.Notifier, "_post", side_effect=OSError("down")):
+                gm.Notifier("http://unused", "t", queue_file=path)("Saved", "body")
+            with patch.object(gm.Notifier, "_post") as post:
+                gm.Notifier("http://unused", "t", queue_file=path).flush()
+            self.assertEqual(post.call_args.args[0], "Saved")
+            self.assertEqual(len(gm.Notifier("http://unused", "t", queue_file=path).queue), 0)
 
     def test_non_ascii_title_safe(self):
         srv = self.serve(NtfyHandler)

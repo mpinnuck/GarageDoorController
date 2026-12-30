@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import http.client
 import json
 import os
 import signal
@@ -23,7 +24,7 @@ import urllib.error
 import urllib.request
 from collections import deque
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 # =============================================================================
 # CONFIG - edit these.  Env vars NTFY_TOPIC, NTFY_SERVER, GARAGE_STATUS_URL
@@ -41,7 +42,10 @@ NTFY_SERVER = "https://ntfy.sh"
 # The topic is read from the NTFY_TOPIC environment variable (not stored here).
 NTFY_TIMEOUT_S = 10
 MAX_QUEUED_ALERTS = 50          # alerts held while ntfy is unreachable
+# Unsent alerts are saved here so that they survive a restart.
+QUEUE_FILE = os.path.expanduser("~/.local/state/garage-monitor/queue.json")
 SEND_STARTUP_NOTICE = True      # one low-priority message when the monitor starts
+HEARTBEAT_HOUR = 9              # daily "still running" message (Pi local time); -1 = off
 
 # --- Door rules -------------------------------------------------------------
 DOOR_OPEN_DAY_MIN = 20          # alert if left open longer than this (minutes) by day
@@ -96,11 +100,40 @@ def is_number(v) -> bool:
 # ntfy sender with a small retry queue
 # -----------------------------------------------------------------------------
 class Notifier:
-    def __init__(self, server: str, topic: str, dry_run: bool = False):
+    def __init__(self, server: str, topic: str, dry_run: bool = False,
+                 queue_file: str | None = None):
         self.server = server.rstrip("/")
         self.topic = topic
         self.dry_run = dry_run
-        self.queue: deque = deque()
+        self.queue_file = queue_file
+        self.queue: deque = deque(self._load())
+
+    def _load(self) -> list:
+        if not self.queue_file:
+            return []
+        try:
+            with open(self.queue_file, encoding="utf-8") as f:
+                items = [tuple(i) for i in json.load(f)
+                         if isinstance(i, list) and len(i) == 5
+                         and all(isinstance(v, str) for v in i[:4]) and is_number(i[4])]
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError, TypeError) as e:
+            log(f"could not load queued alerts: {e}")
+            return []
+        return items[-MAX_QUEUED_ALERTS:]
+
+    def _save(self) -> None:
+        if not self.queue_file:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.queue_file) or ".", exist_ok=True)
+            tmp = f"{self.queue_file}.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(list(self.queue), f)
+            os.replace(tmp, self.queue_file)
+        except OSError as e:
+            log(f"could not save queued alerts: {e}")
 
     def __call__(self, title: str, message: str, priority: str = "default", tags: str = "") -> None:
         if self.dry_run:
@@ -109,6 +142,7 @@ class Notifier:
         self.queue.append((title, message, priority, tags, time.time()))
         while len(self.queue) > MAX_QUEUED_ALERTS:
             self.queue.popleft()
+        self._save()
         self.flush()
 
     def flush(self) -> None:
@@ -122,6 +156,7 @@ class Notifier:
                 log(f"ntfy send failed, will retry: {e}")
                 return
             self.queue.popleft()
+            self._save()
             log(f"ntfy sent: {title}")
 
     def _post(self, title: str, message: str, priority: str, tags: str) -> None:
@@ -152,7 +187,8 @@ class Monitor:
         self.active = {}              # condition name -> monotonic time of last alert
         self.moving_since = None
         self.pending_since = None
-        self.open_since = None        # fallback if lastChangeAgoS is missing
+        self.open_since = None        # fallback if lastChangeAgoS is unknown
+        self.heartbeat_day = None     # last day whose heartbeat is accounted for
 
     # ---- helpers -----------------------------------------------------------
     @staticmethod
@@ -212,6 +248,30 @@ class Monitor:
         self._check_health(st, mono, wall)
         self.prev = st
 
+    def heartbeat(self, wall: float) -> None:
+        if HEARTBEAT_HOUR < 0:
+            return
+        now = datetime.datetime.fromtimestamp(wall)
+        due = now.date()
+        if now.hour < HEARTBEAT_HOUR:
+            due -= datetime.timedelta(days=1)
+        first = self.heartbeat_day is None     # the startup notice covers this one
+        if not first and due <= self.heartbeat_day:
+            return
+        self.heartbeat_day = due
+        if first:
+            return
+        if self.down:
+            message = "The controller is OFFLINE."
+        elif self.prev:
+            message = (f"Door {self.prev.get('doorState', '?')}, controller up "
+                       f"{fmt_duration((self.prev.get('uptimeMs') or 0) / 1000)}.")
+        else:
+            message = "No response from the controller yet."
+        if self.active:
+            message += f" Active problems: {', '.join(sorted(self.active))}."
+        self.notify("Garage monitor daily check", message, "low", "eyes")
+
     # ---- checks ------------------------------------------------------------
     def _check_reboot(self, st: dict) -> None:
         p = self.prev
@@ -236,33 +296,44 @@ class Monitor:
         state = st.get("doorState", "?")
 
         # Door left open
-        is_open = (closed is False) and not moving
-        if closed is False:
-            if self.open_since is None:
-                self.open_since = mono
-        else:
+        prev = self.prev or {}
+        changes, prev_changes = st.get("doorChanges"), prev.get("doorChanges")
+        changed = is_number(changes) and is_number(prev_changes) and changes > prev_changes
+        # Open on both polls but the counter rose: it closed and reopened in between.
+        reclosed = changed and closed is False and prev.get("doorClosed") is False
+        if closed is not False or reclosed:
             self.open_since = None
+        if closed is False and self.open_since is None:
+            self.open_since = mono
         ago = st.get("lastChangeAgoS")
-        open_for = ago if is_number(ago) else (mono - self.open_since if self.open_since else 0)
+        if is_number(ago) and ago >= 0:
+            open_for = ago
+        else:       # -1 until the door first moves after a controller restart
+            open_for = mono - self.open_since if self.open_since is not None else 0
         night = self.is_night(wall)
         limit = DOOR_OPEN_NIGHT_MIN if night else DOOR_OPEN_DAY_MIN
-        self._condition(
-            "door_open", is_open and open_for >= limit * 60, mono,
-            "Garage door left open",
-            f"Open for {fmt_duration(open_for)} (limit {limit} min, {'night' if night else 'day'}). "
-            f"State: {state}.",
-            "high", "garage",
-            clear_message=f"Door state: {state}.")
+        left_open = closed is False and not moving and open_for >= limit * 60
+        # Only an observed close resolves the alert; movement alone does not.
+        if left_open or closed is True or reclosed:
+            self._condition(
+                "door_open", left_open, mono,
+                "Garage door left open",
+                f"Open for {fmt_duration(open_for)} (limit {limit} min, "
+                f"{'night' if night else 'day'}). State: {state}.",
+                "high", "garage",
+                clear_message=f"Door closed since the alert. State: {state}.")
 
         # Moving too long
-        if moving:
-            if self.moving_since is None:
-                self.moving_since = mono
-        else:
+        stuck = "door_stuck" in self.active
+        # A new movement restarts the timer, even if no poll saw the door at rest.
+        new_movement = changed or {state, prev.get("doorState")} == {"Opening", "Closing"}
+        if not moving:
             self.moving_since = None
+        elif self.moving_since is None or (new_movement and not stuck):
+            self.moving_since = mono
         moving_for = mono - self.moving_since if self.moving_since is not None else 0
         self._condition(
-            "door_stuck", moving and moving_for >= DOOR_MOVING_MAX_S, mono,
+            "door_stuck", moving and (stuck or moving_for >= DOOR_MOVING_MAX_S), mono,
             "Garage door movement not finishing",
             f"doorMoving has been true for {fmt_duration(moving_for)}. State: {state}.",
             "urgent", "rotating_light",
@@ -341,7 +412,7 @@ def poll_once(monitor: Monitor, url: str) -> bool:
     mono, wall = time.monotonic(), time.time()
     try:
         st = fetch_status(url)
-    except (urllib.error.URLError, OSError, ValueError, json.JSONDecodeError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         monitor.poll_failed(mono, wall, str(getattr(e, "reason", e)))
         return False
     monitor.poll_ok(st, mono, wall)
@@ -364,7 +435,10 @@ def main() -> int:
         print("NTFY_TOPIC is not set (use an env file, or --dry-run).", file=sys.stderr)
         return 2
 
-    notify = Notifier(server, topic, dry_run=args.dry_run)
+    # Only the long-running monitor owns the saved queue; one-off runs must not touch it.
+    persist = not (args.dry_run or args.once or args.test_notify)
+    notify = Notifier(server, topic, dry_run=args.dry_run,
+                      queue_file=QUEUE_FILE if persist else None)
     if args.test_notify:
         notify("Garage monitor test", "If you can read this, ntfy works.", "default", "white_check_mark")
         return 0 if args.dry_run or not notify.queue else 1
@@ -395,6 +469,7 @@ def main() -> int:
                        f"{fmt_duration(s.get('uptimeMs', 0) / 1000)}, RSSI {s.get('rssi')} dBm.",
                        "low", "eyes")
             first = False
+        monitor.heartbeat(time.time())
         notify.flush()
         for _ in range(POLL_INTERVAL_S * 2):      # sleep in small steps so SIGTERM is prompt
             if stop["flag"]:
