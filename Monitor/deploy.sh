@@ -49,6 +49,11 @@ case "$service_user" in
         ;;
 esac
 
+if ! sudo -A true; then
+    echo "Sudo authentication failed on the Pi. Configure passwordless sudo or a working sudo askpass helper." >&2
+    exit 1
+fi
+
 if ! sudo -A test -s /etc/garage-monitor.env; then
     echo "Create a non-empty /etc/garage-monitor.env on the Pi before deploying." >&2
     exit 1
@@ -60,7 +65,28 @@ sudo -A install -m 644 "$stage/garage_monitor.py" /opt/garage-monitor/garage_mon
 sudo -A install -m 644 "$stage/service" /etc/systemd/system/garage-monitor.service
 sudo -A systemctl daemon-reload
 sudo -A systemctl enable garage-monitor.service
-sudo -A systemctl restart garage-monitor.service
-sudo -A systemctl is-active --quiet garage-monitor.service
-echo "Garage monitor deployed and running as $service_user."
+report_failure() {
+    echo "Garage monitor did not remain active after deployment." >&2
+    if ! sudo -A journalctl -u garage-monitor.service -n 20 --no-pager >&2; then
+        echo "Could not read the garage monitor journal." >&2
+    fi
+}
+if ! sudo -A systemctl restart garage-monitor.service; then
+    report_failure
+    exit 1
+fi
+if ! restarts_before=$(sudo -A systemctl show garage-monitor.service --property=NRestarts --value); then
+    report_failure
+    exit 1
+fi
+sleep 5
+if ! restarts_after=$(sudo -A systemctl show garage-monitor.service --property=NRestarts --value); then
+    report_failure
+    exit 1
+fi
+if [ "$restarts_before" != "$restarts_after" ] || ! sudo -A systemctl is-active --quiet garage-monitor.service; then
+    report_failure
+    exit 1
+fi
+echo "Garage monitor deployed and active after 5 seconds as $service_user."
 REMOTE

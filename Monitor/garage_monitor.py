@@ -23,7 +23,7 @@ import urllib.error
 import urllib.request
 from collections import deque
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 # =============================================================================
 # CONFIG - edit these.  Env vars NTFY_TOPIC, NTFY_SERVER, GARAGE_STATUS_URL

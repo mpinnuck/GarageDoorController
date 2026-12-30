@@ -30,7 +30,8 @@ the Pi using `garage-monitor.env.example` and set `NTFY_TOPIC`. Then run:
 The script installs the monitor and systemd service, running it as the SSH user.
 It enables and restarts the service; it does not copy or overwrite the Pi's env
 file. The SSH user needs sudo access (passwordless, or a working sudo askpass
-configuration on the Pi).
+configuration on the Pi). After restarting, the script checks that the service
+remains active for five seconds and prints recent journal entries if it fails.
 
 Alternatively, install manually on the Pi:
 
