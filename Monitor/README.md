@@ -21,15 +21,22 @@ while it persists. If ntfy is unreachable, alerts are queued and sent when it re
 
 ## Install on pi3a
 
-To deploy from your development machine, first create `/etc/garage-monitor.env` on
-the Pi using `garage-monitor.env.example` and set `NTFY_TOPIC`. Then run:
+For first-time setup, create a local `.env` using `garage-monitor.env.example`
+and set `NTFY_TOPIC`. Then deploy from your development machine:
 
-    ./deploy.sh                    # SSH target: pi3a
-    ./deploy.sh user@pi3a          # optional SSH user or host
+    ./deploy.sh --initial              # SSH target: pi3a
+    ./deploy.sh --initial user@pi3a    # optional SSH user or host
 
-The script installs the monitor and systemd service, running it as the SSH user.
-It enables and restarts the service; it does not copy or overwrite the Pi's env
-file. The SSH user needs sudo access (passwordless, or a working sudo askpass
+Initial deployment installs and enables the systemd service, running it as the
+SSH user. It copies the local `.env` to `/etc/garage-monitor.env` only if that
+file is missing; an existing file is never overwritten and must be non-empty.
+
+For later code updates, run `./deploy.sh` (or `./deploy.sh --update`). This
+updates only the monitor code and restarts the existing service; it does not
+change the service or environment file. Use `--initial` to install an updated
+service file.
+
+The SSH user needs sudo access (passwordless, or a working sudo askpass
 configuration on the Pi). After restarting, the script checks that the service
 remains active for five seconds and prints recent journal entries if it fails.
 
