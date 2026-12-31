@@ -11,7 +11,7 @@ of `garage_monitor.py`.
 |---|---|
 | Controller OFFLINE / back online | 3 failed polls in a row / first good poll after |
 | Controller REBOOTED | `bootCount` rises, or `uptimeMs` drops (a drop from near the 32-bit limit is treated as the wrap, not a reboot) |
-| Door left open | open longer than 20 min by day, 10 min 22:00-06:00; repeats hourly; resolved only when the door closes |
+| Door left open | disabled by day, open longer than 20 min from 21:00-06:00; repeats hourly; resolved only when the door closes |
 | Door movement not finishing | `doorMoving` true for 30 s or more in one movement |
 | Daily check | low-priority "still running" message at 09:00 (`HEARTBEAT_HOUR`; -1 turns it off). No message means something is wrong |
 | Obstruction flagged / control stuck pending | as reported by the controller |

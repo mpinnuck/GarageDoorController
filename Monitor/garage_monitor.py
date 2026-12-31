@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 from collections import deque
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 # =============================================================================
 # CONFIG - edit these.  Env vars NTFY_TOPIC, NTFY_SERVER, GARAGE_STATUS_URL
@@ -48,9 +48,9 @@ SEND_STARTUP_NOTICE = True      # one low-priority message when the monitor star
 HEARTBEAT_HOUR = 9              # daily "still running" message (Pi local time); -1 = off
 
 # --- Door rules -------------------------------------------------------------
-DOOR_OPEN_DAY_MIN = 20          # alert if left open longer than this (minutes) by day
-DOOR_OPEN_NIGHT_MIN = 10        # ... and this at night
-NIGHT_START_HOUR = 22           # night = 22:00 .. 06:00 (Pi local time)
+DOOR_OPEN_DAY_MIN = 0           # 0 disables the open-door alert during the day
+DOOR_OPEN_NIGHT_MIN = 20        # ... and this at night
+NIGHT_START_HOUR = 21           # night = 21:00 .. 06:00 (Pi local time)
 NIGHT_END_HOUR = 6
 DOOR_MOVING_MAX_S = 30          # doorMoving true for longer than this = stuck
 CONTROL_PENDING_MAX_S = 30      # controlPending true for longer than this = stuck
@@ -312,7 +312,8 @@ class Monitor:
             open_for = mono - self.open_since if self.open_since is not None else 0
         night = self.is_night(wall)
         limit = DOOR_OPEN_NIGHT_MIN if night else DOOR_OPEN_DAY_MIN
-        left_open = closed is False and not moving and open_for >= limit * 60
+        left_open = (closed is False and not moving and limit > 0
+                     and open_for >= limit * 60)
         # Only an observed close resolves the alert; movement alone does not.
         if left_open or closed is True or reclosed:
             self._condition(

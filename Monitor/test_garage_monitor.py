@@ -122,19 +122,19 @@ class MonitorTests(unittest.TestCase):
         self.ok(doorClosed=False, doorState="Open", lastChangeAgoS=19 * 60)
         self.assertEqual(self.rec.sent, [])
         self.ok(doorClosed=False, doorState="Open", lastChangeAgoS=21 * 60)
-        self.assertEqual(self.rec.titles(), ["Garage door left open"])
+        self.assertEqual(self.rec.sent, [])
         self.ok(doorClosed=False, doorState="Open", lastChangeAgoS=22 * 60)
-        self.assertEqual(len(self.rec.sent), 1)          # not repeated yet
+        self.assertEqual(len(self.rec.sent), 0)
         self.ok(doorClosed=True, doorState="Closed", lastChangeAgoS=5)
-        self.assertEqual(self.rec.titles()[-1], "Resolved: Garage door left open")
+        self.assertEqual(self.rec.sent, [])
 
     def test_door_open_night_threshold(self):
-        self.ok(wall=LATE, doorClosed=False, doorState="Open", lastChangeAgoS=11 * 60)
+        self.ok(wall=LATE, doorClosed=False, doorState="Open", lastChangeAgoS=21 * 60)
         self.assertEqual(self.rec.titles(), ["Garage door left open"])
 
     def test_door_open_repeat(self):
-        self.ok(doorClosed=False, doorState="Open", lastChangeAgoS=25 * 60)
-        self.ok(dt=gm.REPEAT_ACTIVE_ALERT_MIN * 60 + 1, doorClosed=False,
+        self.ok(wall=LATE, doorClosed=False, doorState="Open", lastChangeAgoS=25 * 60)
+        self.ok(wall=LATE, dt=gm.REPEAT_ACTIVE_ALERT_MIN * 60 + 1, doorClosed=False,
                 doorState="Open", lastChangeAgoS=90 * 60)
         self.assertEqual(self.rec.titles().count("Garage door left open"), 2)
 
@@ -179,15 +179,15 @@ class MonitorTests(unittest.TestCase):
 
     def test_door_open_after_controller_restart(self):
         for _ in range(42):               # 30 s polls, just over 20 minutes
-            self.ok(doorClosed=False, doorState="Stopped", lastChangeAgoS=-1)
+            self.ok(wall=LATE, doorClosed=False, doorState="Stopped", lastChangeAgoS=-1)
         self.assertEqual(self.rec.titles(), ["Garage door left open"])
 
     def test_open_alert_resolves_only_on_close(self):
-        self.ok(doorClosed=False, doorState="Open", lastChangeAgoS=25 * 60)
-        self.ok(doorClosed=False, doorState="Closing", doorMoving=True, lastChangeAgoS=1530)
+        self.ok(wall=LATE, doorClosed=False, doorState="Open", lastChangeAgoS=25 * 60)
+        self.ok(wall=LATE, doorClosed=False, doorState="Closing", doorMoving=True, lastChangeAgoS=1530)
         self.assertEqual(self.rec.titles(), ["Garage door left open"])
         # closed and reopened between polls
-        self.ok(doorClosed=False, doorState="Open", lastChangeAgoS=5, doorChanges=120)
+        self.ok(wall=LATE, doorClosed=False, doorState="Open", lastChangeAgoS=5, doorChanges=120)
         self.assertEqual(self.rec.titles()[-1], "Resolved: Garage door left open")
 
     def test_separate_movements_are_not_stuck(self):
@@ -208,6 +208,8 @@ class MonitorTests(unittest.TestCase):
     def test_is_night(self):
         self.assertTrue(gm.Monitor.is_night(LATE))
         self.assertFalse(gm.Monitor.is_night(NOON))
+        self.assertTrue(gm.Monitor.is_night(datetime.datetime(2026, 12, 29, 21, 0).timestamp()))
+        self.assertFalse(gm.Monitor.is_night(datetime.datetime(2026, 12, 29, 20, 59).timestamp()))
         self.assertTrue(gm.Monitor.is_night(datetime.datetime(2026, 12, 29, 5, 59).timestamp()))
         self.assertFalse(gm.Monitor.is_night(datetime.datetime(2026, 12, 29, 6, 0).timestamp()))
 
