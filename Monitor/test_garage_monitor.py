@@ -197,13 +197,59 @@ class MonitorTests(unittest.TestCase):
                 lastChangeAgoS=2)
         self.assertEqual(self.rec.sent, [])
 
-    def test_heartbeat_once_a_day(self):
+    def test_healthy_heartbeat_is_silent(self):
+        self.ok()
         hour = 3600
         start = NOON - 4 * hour           # 08:00
         for offset in (0, 2 * hour, 3 * hour, 24 * hour, 26 * hour):
             self.m.heartbeat(start + offset)
-        # 10:00 today and 10:00 tomorrow
+        self.assertEqual(self.rec.sent, [])
+
+    def test_unhealthy_heartbeat_once_a_day(self):
+        hour = 3600
+        start = NOON - 4 * hour
+        self.m.heartbeat(start)
+        self.ok(minFreeHeap=70_000)
+        self.rec.sent.clear()
+        for offset in (2 * hour, 3 * hour, 24 * hour, 26 * hour):
+            self.m.heartbeat(start + offset)
         self.assertEqual(self.rec.titles(), ["Garage monitor daily check"] * 2)
+        self.assertIn("Active problems: low_heap", self.rec.sent[0][1])
+
+    def test_heartbeat_reports_failed_or_missing_status(self):
+        hour = 3600
+        start = NOON - 4 * hour
+        cases = (
+            ("missing", "No response from the controller yet."),
+            ("failed", "latest controller poll failed"),
+            ("offline", "controller is OFFLINE"),
+        )
+        for state, expected in cases:
+            with self.subTest(state=state):
+                rec = Rec()
+                monitor = gm.Monitor(rec)
+                monitor.heartbeat(start)
+                if state != "missing":
+                    monitor.poll_ok(status(), self.t, NOON)
+                    for _ in range(1 if state == "failed" else gm.FAILS_BEFORE_DOWN):
+                        monitor.poll_failed(self.t, NOON, "timeout")
+                rec.sent.clear()
+                monitor.heartbeat(start + 2 * hour)
+                self.assertEqual(rec.titles(), ["Garage monitor daily check"])
+                self.assertIn(expected, rec.sent[0][1])
+
+    def test_heartbeat_after_healthy_day_reports_new_problem(self):
+        hour = 3600
+        start = NOON - 4 * hour
+        self.m.heartbeat(start)
+        self.ok()
+        self.m.heartbeat(start + 2 * hour)
+        self.ok(obstruction=True)
+        self.rec.sent.clear()
+        self.m.heartbeat(start + 3 * hour)
+        self.assertEqual(self.rec.sent, [])
+        self.m.heartbeat(start + 26 * hour)
+        self.assertEqual(self.rec.titles(), ["Garage monitor daily check"])
 
     def test_is_night(self):
         self.assertTrue(gm.Monitor.is_night(LATE))

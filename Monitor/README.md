@@ -13,7 +13,7 @@ of `garage_monitor.py`.
 | Controller REBOOTED | `bootCount` rises, or `uptimeMs` drops (a drop from near the 32-bit limit is treated as the wrap, not a reboot) |
 | Door left open | disabled by day, open longer than 20 min from 21:00-06:00; repeats hourly; resolved only when the door closes |
 | Door movement not finishing | `doorMoving` true for 30 s or more in one movement |
-| Daily check | low-priority "still running" message at 09:00 (`HEARTBEAT_HOUR`; -1 turns it off). No message means something is wrong |
+| Daily check | low-priority alert at 09:00 if the latest poll failed, no controller response has been received, or a problem is active (`HEARTBEAT_HOUR`; -1 turns it off). Healthy checks are silent |
 | Obstruction flagged / control stuck pending | as reported by the controller |
 | Low memory, weak Wi-Fi, running hot, clock off | `minFreeHeap` < 80 KB, RSSI < -80, CPU > 85 C, epoch differs from the Pi by > 5 min |
 
@@ -21,6 +21,7 @@ Each problem alerts once, sends a "Resolved" message when it clears, and repeats
 while it persists. If ntfy is unreachable, alerts are queued and sent when it returns.
 The queue is saved in `~/.local/state/garage-monitor/queue.json` (home of the service
 user), so it survives restarts and deploys.
+Because healthy checks are silent, they cannot confirm that the monitor itself is running.
 
 ## Install on pi3a
 

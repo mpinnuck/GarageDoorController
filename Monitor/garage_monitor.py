@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 from collections import deque
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 # =============================================================================
 # CONFIG - edit these.  Env vars NTFY_TOPIC, NTFY_SERVER, GARAGE_STATUS_URL
@@ -45,7 +45,7 @@ MAX_QUEUED_ALERTS = 50          # alerts held while ntfy is unreachable
 # Unsent alerts are saved here so that they survive a restart.
 QUEUE_FILE = os.path.expanduser("~/.local/state/garage-monitor/queue.json")
 SEND_STARTUP_NOTICE = True      # one low-priority message when the monitor starts
-HEARTBEAT_HOUR = 9              # daily "still running" message (Pi local time); -1 = off
+HEARTBEAT_HOUR = 9              # daily problem check (Pi local time); -1 = off
 
 # --- Door rules -------------------------------------------------------------
 DOOR_OPEN_DAY_MIN = 0           # 0 disables the open-door alert during the day
@@ -261,8 +261,12 @@ class Monitor:
         self.heartbeat_day = due
         if first:
             return
+        if not self.fails and self.prev and not self.active:
+            return
         if self.down:
             message = "The controller is OFFLINE."
+        elif self.fails:
+            message = f"The latest controller poll failed ({self.fails} consecutive failures)."
         elif self.prev:
             message = (f"Door {self.prev.get('doorState', '?')}, controller up "
                        f"{fmt_duration((self.prev.get('uptimeMs') or 0) / 1000)}.")
